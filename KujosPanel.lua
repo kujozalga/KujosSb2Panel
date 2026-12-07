@@ -227,17 +227,17 @@ local Library = {
 
 local Themes = {
     Midnight = {
-        Background = Color3.fromRGB(14, 15, 23),
-        Sidebar = Color3.fromRGB(19, 20, 31),
-        Surface = Color3.fromRGB(24, 25, 38),
-        SurfaceAlt = Color3.fromRGB(34, 35, 51),
-        Stroke = Color3.fromRGB(52, 48, 72),
-        Text = Color3.fromRGB(241, 240, 248),
-        Subtext = Color3.fromRGB(157, 155, 177),
-        Accent = Color3.fromRGB(150, 92, 255),
-        AccentSoft = Color3.fromRGB(56, 42, 83),
-        AccentText = Color3.fromRGB(255, 255, 255),
-        Orange = Color3.fromRGB(255, 145, 61),
+        Background = Color3.fromRGB(15, 5, 9),
+        Sidebar = Color3.fromRGB(27, 7, 13),
+        Surface = Color3.fromRGB(37, 11, 19),
+        SurfaceAlt = Color3.fromRGB(57, 16, 27),
+        Stroke = Color3.fromRGB(119, 27, 46),
+        Text = Color3.fromRGB(255, 232, 237),
+        Subtext = Color3.fromRGB(196, 126, 142),
+        Accent = Color3.fromRGB(255, 48, 79),
+        AccentSoft = Color3.fromRGB(86, 17, 34),
+        AccentText = Color3.fromRGB(24, 4, 9),
+        Orange = Color3.fromRGB(255, 96, 133),
     },
     Halloween = {
         Background = Color3.fromRGB(19, 13, 20),
@@ -858,7 +858,7 @@ function Container:AddLabel(text)
             Position = UDim2.new(1, -2, 0, 0),
             Size = UDim2.fromOffset(66, 25),
             Font = Enum.Font.GothamMedium,
-            Text = config.Default or 'End',
+            Text = config.Default or 'Tab',
             TextSize = 11,
         }, textLabel)
         corner(button, 5)
@@ -866,7 +866,7 @@ function Container:AddLabel(text)
         bind(button, 'TextColor3', 'Accent')
 
         local picker = makeControlMethods({
-            Value = config.Default or 'End',
+            Value = config.Default or 'Tab',
             _callbacks = {},
         })
         function picker:SetValue(value)
@@ -1066,14 +1066,58 @@ function Library:CreateWindow(config)
     }, root)
     bind(topbar, 'BackgroundColor3', 'Sidebar')
 
+    local headerGradient = create('UIGradient', {
+        Rotation = 0,
+    }, topbar)
+    onTheme(function()
+        headerGradient.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Theme.Sidebar),
+            ColorSequenceKeypoint.new(0.65, Theme.Background),
+            ColorSequenceKeypoint.new(1, Theme.AccentSoft),
+        })
+    end)
+
+    local logoFrame = create('Frame', {
+        Position = UDim2.fromOffset(14, 8),
+        Size = UDim2.fromOffset(46, 46),
+        ClipsDescendants = true,
+    }, topbar)
+    corner(logoFrame, 13)
+    stroke(logoFrame)
+    bind(logoFrame, 'BackgroundColor3', 'AccentSoft')
+
+    local logoImage = create('ImageLabel', {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(42, 42),
+        BackgroundTransparency = 1,
+        Image = config.Logo or '',
+        Visible = config.Logo ~= nil,
+        ScaleType = Enum.ScaleType.Crop,
+    }, logoFrame)
+    corner(logoImage, 11)
+
+    local logoFallback = label(logoFrame, 'K', 23, true)
+    logoFallback.Size = UDim2.fromScale(1, 1)
+    logoFallback.TextXAlignment = Enum.TextXAlignment.Center
+    logoFallback.Visible = config.Logo == nil
+    bind(logoFallback, 'TextColor3', 'Accent')
+
     local title = label(topbar, config.Title or "Kujo's Panel", 19, true)
-    title.Position = UDim2.fromOffset(18, 8)
-    title.Size = UDim2.new(1, -120, 0, 25)
+    title.Position = UDim2.fromOffset(72, 8)
+    title.Size = UDim2.new(1, -190, 0, 25)
 
     local footer = label(topbar, config.Footer or '', 11, false)
-    footer.Position = UDim2.fromOffset(18, 34)
-    footer.Size = UDim2.new(1, -120, 0, 18)
+    footer.Position = UDim2.fromOffset(72, 34)
+    footer.Size = UDim2.new(1, -190, 0, 18)
     footer.TextTruncate = Enum.TextTruncate.AtEnd
+
+    local status = label(topbar, 'K-OS // ONLINE', 10, true)
+    status.AnchorPoint = Vector2.new(1, 0)
+    status.Position = UDim2.new(1, -58, 0, 22)
+    status.Size = UDim2.fromOffset(125, 20)
+    status.TextXAlignment = Enum.TextXAlignment.Right
+    bind(status, 'TextColor3', 'Accent')
 
     local accentLine = create('Frame', {
         Position = UDim2.new(0, 0, 1, -2),
@@ -1125,7 +1169,9 @@ function Library:CreateWindow(config)
         root.Visible = value
         if not value and Library._openDropdown then Library._openDropdown() end
     end
-    window.SetVisible = setVisible
+    window.SetVisible = function(_, value)
+        setVisible(value)
+    end
     close.Activated:Connect(function() setVisible(false) end)
 
     local mobile = create('TextButton', {
@@ -1313,7 +1359,7 @@ connect(UserInputService.InputBegan:Connect(function(input, gameProcessed)
         end
         return
     end
-    if gameProcessed or input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
     local picker = Library.ToggleKeybind
     local selected = picker and picker.Value or Library._defaultToggleKey
     if selected and input.KeyCode.Name == selected and Library._window then
@@ -1341,12 +1387,29 @@ local sendTestMessage = function(url)
     )
 end
 
+local logoAsset
+if getcustomasset and isfile and writefile then
+    local logoPath = AUTOEXEC_FOLDER .. '/KujosLogo.png'
+    pcall(function()
+        if makefolder then
+            pcall(makefolder, 'KujosPanel')
+            pcall(makefolder, AUTOEXEC_FOLDER)
+        end
+        if not isfile(logoPath) then
+            local data = game:HttpGet('https://raw.githubusercontent.com/kujozalga/KujosSb2Panel/main/KujosLogo.png')
+            if #data > 100 and data:sub(2, 4) == 'PNG' then writefile(logoPath, data) end
+        end
+        if isfile(logoPath) then logoAsset = getcustomasset(logoPath) end
+    end)
+end
+
 local Window = Library:CreateWindow({
     Title = "Kujo's Panel",
+    Logo = logoAsset,
     Footer = 'Swordburst 2  |  Custom control panel',
     Center = true,
     AutoShow = true,
-    ToggleKeybind = Enum.KeyCode.End,
+    ToggleKeybind = Enum.KeyCode.Tab,
     NotifySide = 'Right',
     ShowCustomCursor = false,
     Resizable = false,
@@ -3156,6 +3219,69 @@ else
     end)
 end
 
+local godmodeActive = false
+local godmodeForceField
+getgenv().KujosGodmodeVersion = (getgenv().KujosGodmodeVersion or 0) + 1
+local godmodeVersion = getgenv().KujosGodmodeVersion
+
+local setGodmodeDamageBlock = function(enabled)
+    if not RequiredServices then return end
+    local enemySkills = RequiredServices.EnemySkills
+    local base = enemySkills and enemySkills.Base
+    if not base then return end
+
+    local shared = getgenv()
+    if shared.KujosOriginalDamageLocalPlayer then
+        base.DamageLocalPlayer = shared.KujosOriginalDamageLocalPlayer
+    else
+        shared.KujosOriginalDamageLocalPlayer = base.DamageLocalPlayer
+    end
+    if not enabled then return end
+
+    base.DamageLocalPlayer = function(...)
+        if godmodeActive then return end
+        return shared.KujosOriginalDamageLocalPlayer(...)
+    end
+end
+setGodmodeDamageBlock(false)
+
+AdditionalCheats:AddToggle('Godmode', { Text = 'Godmode (health lock)' }):OnChanged(function(value)
+    godmodeActive = value
+    setGodmodeDamageBlock(value)
+    if not value then
+        if godmodeForceField then godmodeForceField:Destroy() end
+        godmodeForceField = nil
+        pcall(function()
+            Humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, true)
+            Humanoid.BreakJointsOnDeath = true
+            Humanoid.RequiresNeck = true
+        end)
+        return
+    end
+
+    task.spawn(function()
+        while godmodeActive and godmodeVersion == getgenv().KujosGodmodeVersion do
+            pcall(function()
+                if Health.Value < Health.MaxValue then Health.Value = Health.MaxValue end
+                if Humanoid.Health < Humanoid.MaxHealth then Humanoid.Health = Humanoid.MaxHealth end
+                Humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+                Humanoid.BreakJointsOnDeath = false
+                Humanoid.RequiresNeck = false
+            end)
+            pcall(function()
+                godmodeForceField = Character:FindFirstChildWhichIsA('ForceField')
+                if not godmodeForceField then
+                    godmodeForceField = Instance.new('ForceField')
+                    godmodeForceField.Name = 'KujosGodmode'
+                end
+                godmodeForceField.Visible = false
+                godmodeForceField.Parent = Character
+            end)
+            RunService.Heartbeat:Wait()
+        end
+    end)
+end)
+
 AdditionalCheats:AddToggle('Fly', { Text = 'Fly' }):OnChanged(function()
     toggleLerp(Toggles.Fly)
     enableLinearVelocity(Toggles.Fly.Value)
@@ -4365,174 +4491,6 @@ end
 local inTrade = Instance.new('BoolValue')
 local tradeLastSent = 0
 
-local Crystals = Window:AddTab('Crystals', 'gem')
-
-local Trading = Crystals:AddLeftGroupbox('Trading')
-Trading:AddDropdown('TargetAccount', { Text = 'Target account', Values = {}, SpecialType = 'Player' })
-:OnChanged(function()
-    tradeLastSent = 0
-end)
-
-local CrystalCounter
-CrystalCounter = {
-    Given = {
-        Value = 0,
-        ThisCycle = 0,
-        Label = Trading:AddLabel(),
-        Update = function()
-            CrystalCounter.Given.Label:SetText(
-                `{CrystalCounter.Given.Value} ({math.floor(CrystalCounter.Given.Value / 64 * 10 ^ 5) / 10 ^ 5} stacks) given`
-            )
-        end
-    },
-    Received = {
-        Value = 0,
-        Label = Trading:AddLabel(),
-        Update = function()
-            CrystalCounter.Received.Label:SetText(
-                `{CrystalCounter.Received.Value} ({math.floor(CrystalCounter.Received.Value / 64 * 10 ^ 5) / 10 ^ 5} stacks) received`
-            )
-        end
-    }
-}
-
-CrystalCounter.Given.Update()
-CrystalCounter.Received.Update()
-
-Trading:AddButton({ Text = 'Reset counter', Func = function()
-        CrystalCounter.Given.Value = 0
-        CrystalCounter.Received.Value = 0
-        CrystalCounter.Given.Update()
-        CrystalCounter.Received.Update()
-end })
-
-local Giving = Crystals:AddRightGroupbox('Giving')
-
-Giving:AddToggle('SendTrades', { Text = 'Send trades', Default = false }):OnChanged(function()
-    CrystalCounter.Given.ThisCycle = 0
-    while Toggles.SendTrades.Value do
-        local target = Options.TargetAccount.Value
-        if target and not inTrade.Value and tick() - tradeLastSent >= 0.5 then
-            tradeLastSent = InvokeFunction('Trade', 'Request', { target }) and tick() or tick() - 0.4
-        end
-        task.wait()
-    end
-end)
-
-Giving:AddInput('CrystalAmount', { Text = 'Crystal amount', Numeric = true, Finished = true, Placeholder = 1 })
-:OnChanged(function(value)
-    Options.CrystalAmount.Value = tonumber(value) or 1
-end)
-
-Giving:AddButton({ Text = 'Convert stacks to crystals', Func = function()
-    Options.CrystalAmount:SetValue(math.ceil(Options.CrystalAmount.Value * 64))
-end })
-
-Giving:AddDropdown('CrystalType', { Text = 'Crystal type', Values = Rarities, AllowNull = true })
-:OnChanged(function(crystalType)
-    if not crystalType then return end
-    if Inventory:FindFirstChild(crystalType .. ' Upgrade Crystal') then return end
-    Library:Notify(`You need to have at least 1 {crystalType:lower()} upgrade crystal`)
-end)
-
-Giving:AddButton({
-    Text = 'Add crystals to trade',
-    Func = function()
-        if not Options.CrystalType.Value then
-            return Library:Notify('Select the crystal type first')
-        end
-
-        local item = Inventory:FindFirstChild(Options.CrystalType.Value .. ' Upgrade Crystal')
-
-        if not item then
-            return Library:Notify(`You need to have at least 1 {Options.CrystalType.Value:lower()} upgrade crystal`)
-        end
-
-        for value = 1, item:FindFirstChild('Count') and item.Count.Value or 1 do
-            Event:FireServer('Trade', 'TradeAddItem', { item })
-            if value == Options.AmountToAdd.Value then break end
-        end
-    end
-})
-
-Giving:AddSlider('AmountToAdd', { Text = 'Amount to add', Default = 128, Min = 0, Max = 128, Rounding = 0, Compact = true })
-
-local Receiving = Crystals:AddRightGroupbox('Receiving')
-
-Receiving:AddToggle('AcceptTrades', {
-    Text = 'Accept trades',
-    Default = false
-})
-
-inTrade.Changed:Connect(function(enteredTrade)
-    if not enteredTrade then return end
-    if not Toggles.SendTrades.Value then return end
-    if not Options.CrystalType.Value then
-        return Library:Notify('Select the crystal type first')
-    end
-
-    local item = Inventory:FindFirstChild(Options.CrystalType.Value .. ' Upgrade Crystal')
-
-    if not item then
-        Library:Notify(`You need to have at least 1 {Options.CrystalType.Value:lower()} upgrade crystal`)
-        return Toggles.SendTrades:SetValue(false)
-    end
-
-    for _ = 1, (item:FindFirstChild('Count') and math.min(128, item.Count.Value, Options.CrystalAmount.Value - CrystalCounter.Given.ThisCycle) or 1) do
-        Event:FireServer('Trade', 'TradeAddItem', { item })
-    end
-
-    Event:FireServer('Trade', 'TradeConfirm', {})
-    Event:FireServer('Trade', 'TradeAccept', {})
-end)
-
-local lastTradeChange
-Event.OnClientEvent:Connect(function(...)
-    local args = {...}
-    if not (args[1] == 'UI' and args[2][1] == 'Trade') then return end
-    if args[2][2] == 'Request' then
-        if not (Toggles.AcceptTrades.Value or Toggles.SendTrades.Value) then return end
-        if Options.TargetAccount.Value.Name == args[2][3].Name then
-            Event:FireServer('Trade', 'RequestAccept', {})
-            inTrade.Value = true
-        else
-            Event:FireServer('Trade', 'RequestDecline', {})
-        end
-    elseif args[2][2] == 'TradeChanged' then
-        lastTradeChange = args[2][3]
-        if not (Toggles.AcceptTrades.Value or Toggles.SendTrades.Value) then return end
-        local targetRole = lastTradeChange.Requester == LocalPlayer and 'Partner' or 'Requester'
-        local ourRole = targetRole == 'Partner' and 'Requester' or 'Partner'
-        if not (lastTradeChange[targetRole .. 'Confirmed'] and not lastTradeChange[ourRole .. 'Accepted']) then return end
-        Event:FireServer('Trade', 'TradeConfirm', {})
-        Event:FireServer('Trade', 'TradeAccept', {})
-    elseif args[2][2] == 'RequestAccept' then
-        inTrade.Value = true
-    elseif args[2][2] == 'RequestDecline' then
-        tradeLastSent = 0
-    elseif args[2][2] == 'TradeCompleted' then
-        local targetRole = lastTradeChange.Requester == LocalPlayer and 'Partner' or 'Requester'
-        local ourRole = targetRole == 'Partner' and 'Requester' or 'Partner'
-        for _, itemData in next, lastTradeChange[targetRole .. 'Items'] do
-            if not itemData.item.Name:find('Upgrade Crystal') then continue end
-            CrystalCounter.Received.Value += 1
-        end
-        CrystalCounter.Received.Update()
-        for _, itemData in next, lastTradeChange[ourRole .. 'Items'] do
-            if not itemData.item.Name:find('Upgrade Crystal') then continue end
-            CrystalCounter.Given.Value += 1
-            if not Toggles.SendTrades.Value then continue end
-            CrystalCounter.Given.ThisCycle += 1
-            if CrystalCounter.Given.ThisCycle ~= Options.CrystalAmount.Value then continue end
-            Toggles.SendTrades:SetValue(false)
-        end
-        CrystalCounter.Given.Update()
-        inTrade.Value = false
-    elseif args[2][2] == 'TradeCancel' then
-        inTrade.Value = false
-    end
-end)
-
 local Halloween = Window:AddTab('Halloween', 'pumpkin')
 
 local HalloweenAutomation = Halloween:AddLeftGroupbox('Halloween automation')
@@ -4600,6 +4558,7 @@ HalloweenAutomation:AddToggle('HalloweenAutofarm', { Text = 'Autofarm' }):OnChan
     halloweenPlayerCount = value and #Players:GetPlayers() or nil
     Toggles.Autowalk:SetValue(false)
     if value then Options.KillauraRange:SetValue(140) end
+    if Toggles.Godmode then Toggles.Godmode:SetValue(value) end
     Toggles.Killaura:SetValue(value)
     Toggles.Autofarm:SetValue(value)
     if not value then return end
@@ -4617,7 +4576,7 @@ local Settings = Window:AddTab('Settings', 'settings')
 
 local Menu = Settings:AddLeftGroupbox('Menu', 'menu')
 
-Menu:AddLabel('Menu keybind'):AddKeyPicker('MenuKeybind', { Default = 'End', NoUI = true })
+Menu:AddLabel('Menu keybind'):AddKeyPicker('MenuKeybind', { Default = 'Tab', NoUI = true })
 
 Library.ToggleKeybind = Options.MenuKeybind
 
@@ -4714,6 +4673,7 @@ local loadConfiguration = function()
     end)
     if not success or type(data) ~= 'table' then return Library:Notify('Configuration is invalid') end
     for name, value in next, data.Options or {} do
+        if name == 'MenuKeybind' and (value == 'End' or value == 'RightShift') then value = 'Tab' end
         local option = Options[name]
         if option and name ~= 'PlayerList' and name ~= 'TargetAccount' and name ~= 'IgnorePlayers' then
             pcall(option.SetValue, option, value)

@@ -17,12 +17,35 @@ end
 local AUTOEXEC_FOLDER = 'KujosPanel/Swordburst 2'
 local AUTOEXEC_PATH = AUTOEXEC_FOLDER .. '/KujosPanel.lua'
 local AUTOEXEC_SETTING = AUTOEXEC_FOLDER .. '/autoexec'
+if makefolder then
+    pcall(makefolder, 'KujosPanel')
+    pcall(makefolder, AUTOEXEC_FOLDER)
+end
+if writefile and isfile then
+    if not isfile(AUTOEXEC_SETTING) then pcall(writefile, AUTOEXEC_SETTING, 'true') end
+    if not isfile(AUTOEXEC_PATH) then
+        pcall(function()
+            local source = game:HttpGet('https://raw.githubusercontent.com/kujozalga/KujosSb2Panel/main/KujosPanel.lua')
+            if #source > 1000 then writefile(AUTOEXEC_PATH, source) end
+        end)
+    end
+end
 local queue_on_teleport = queue_on_teleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
 if queue_on_teleport then
     queue_on_teleport([[
-        if isfile('KujosPanel/Swordburst 2/autoexec') and readfile('KujosPanel/Swordburst 2/autoexec') == 'true'
-            and isfile('KujosPanel/Swordburst 2/KujosPanel.lua') then
-            loadstring(readfile('KujosPanel/Swordburst 2/KujosPanel.lua'))()
+        if isfile('KujosPanel/Swordburst 2/autoexec') and readfile('KujosPanel/Swordburst 2/autoexec') == 'true' then
+            if makefolder then
+                pcall(makefolder, 'KujosPanel')
+                pcall(makefolder, 'KujosPanel/Swordburst 2')
+            end
+            if not isfile('KujosPanel/Swordburst 2/KujosPanel.lua') then
+                pcall(function()
+                    writefile('KujosPanel/Swordburst 2/KujosPanel.lua', game:HttpGet('https://raw.githubusercontent.com/kujozalga/KujosSb2Panel/main/KujosPanel.lua'))
+                end)
+            end
+            if isfile('KujosPanel/Swordburst 2/KujosPanel.lua') then
+                loadstring(readfile('KujosPanel/Swordburst 2/KujosPanel.lua'))()
+            end
         end
     ]])
 end
@@ -207,6 +230,7 @@ local RequiredServices = (function()
     end
 end)()
 
+local ReplicatedStorage = game:GetService('ReplicatedStorage')
 local Library = (function()
 -- Kujo's Panel UI: standalone, dependency-free Roblox GUI library.
 -- Implements the small Obsidian-compatible API surface used by KujosPanel.lua.
@@ -881,6 +905,98 @@ function Container:AddLabel(text)
         end)
         Library.Options[id] = picker
         return picker
+    end
+
+    return control
+end
+
+function Container:AddScrollingList(id, config)
+    config = config or {}
+    local height = config.Height or 220
+    local row = self:_add(create('Frame', {
+        Name = id .. 'ScrollingList',
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, height + 26),
+    }))
+
+    local rankHeader = label(row, config.RankTitle or 'RANK', 10, true)
+    rankHeader.Size = UDim2.fromOffset(43, 22)
+    local playerHeader = label(row, config.PlayerTitle or 'PLAYER', 10, true)
+    playerHeader.Position = UDim2.fromOffset(47, 0)
+    playerHeader.Size = UDim2.new(1, -112, 0, 22)
+    local runsHeader = label(row, config.RunsTitle or 'RUNS', 10, true)
+    runsHeader.AnchorPoint = Vector2.new(1, 0)
+    runsHeader.Position = UDim2.new(1, -4, 0, 0)
+    runsHeader.Size = UDim2.fromOffset(58, 22)
+    runsHeader.TextXAlignment = Enum.TextXAlignment.Right
+
+    local list = create('ScrollingFrame', {
+        Name = 'List',
+        Position = UDim2.fromOffset(0, 25),
+        Size = UDim2.new(1, 0, 0, height),
+        CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollBarThickness = 4,
+        ScrollBarImageTransparency = 0.15,
+        VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+    }, row)
+    corner(list, 6)
+    bind(list, 'BackgroundColor3', 'Surface')
+    bind(list, 'ScrollBarImageColor3', 'Accent')
+    listLayout(list, Enum.FillDirection.Vertical, 3)
+    padding(list, 4)
+
+    local status = label(list, 'Waiting for leaderboard data...', 11, false)
+    status.Name = 'Status'
+    status.Size = UDim2.new(1, -8, 0, 42)
+    status.TextWrapped = true
+    status.TextYAlignment = Enum.TextYAlignment.Top
+
+    local control = { _list = list, _status = status }
+
+    function control:SetStatus(value)
+        status.Text = tostring(value or '')
+    end
+
+    function control:SetEntries(entries)
+        local previousCanvasPosition = list.CanvasPosition
+        for _, child in ipairs(list:GetChildren()) do
+            if child.Name == 'Entry' then child:Destroy() end
+        end
+        entries = entries or {}
+        status.Visible = #entries == 0
+        for index, entry in ipairs(entries) do
+            local item = create('Frame', {
+                Name = 'Entry',
+                Size = UDim2.new(1, -7, 0, 29),
+                BorderSizePixel = 0,
+                LayoutOrder = index,
+            }, list)
+            corner(item, 5)
+            item.BackgroundColor3 = entry.Local and Theme.AccentSoft or Theme.SurfaceAlt
+
+            local rank = label(item, tostring(entry.Rank or index), 11, entry.Local == true)
+            rank.Position = UDim2.fromOffset(7, 0)
+            rank.Size = UDim2.fromOffset(36, 29)
+            if entry.Local then rank.TextColor3 = Theme.Accent end
+
+            local name = label(item, tostring(entry.Name or 'Unknown'), 11, entry.Local == true)
+            name.Position = UDim2.fromOffset(47, 0)
+            name.Size = UDim2.new(1, -116, 0, 29)
+            name.TextTruncate = Enum.TextTruncate.AtEnd
+
+            local runs = label(item, tostring(entry.Runs or 0), 11, entry.Local == true)
+            runs.AnchorPoint = Vector2.new(1, 0)
+            runs.Position = UDim2.new(1, -7, 0, 0)
+            runs.Size = UDim2.fromOffset(58, 29)
+            runs.TextXAlignment = Enum.TextXAlignment.Right
+            if entry.Local then runs.TextColor3 = Theme.Accent end
+        end
+        task.defer(function()
+            if list.Parent then list.CanvasPosition = previousCanvasPosition end
+        end)
     end
 
     return control
@@ -1920,30 +2036,46 @@ end
 
 local nextCursedEnhancement = 0
 local useCursedEnhancement = function()
+    if not Toggles.Autofarm or not Toggles.Autofarm.Value then return end
     local skill = Skills:FindFirstChild('Cursed Enhancement')
     if not skill or not MySkills:FindFirstChild('Cursed Enhancement') then return end
+    if Character:GetAttribute('CursedEnhancement') then return end
 
     local now = os.clock()
     if now < nextCursedEnhancement then return end
-    if Character:GetAttribute('CursedEnhancement') then
-        nextCursedEnhancement = now + 1
-        return
-    end
-
     local cost = skill:FindFirstChild('Cost') and skill.Cost.Value or 0
     if Stamina.Value < cost then return end
+
+    local cooldown = skill:FindFirstChild('Cooldown') and skill.Cooldown.Value or 30
+    nextCursedEnhancement = now + cooldown
     Event:FireServer('Skills', {
         'UseSkill',
         'Cursed Enhancement',
         { Direction = HumanoidRootPart.CFrame.LookVector }
     })
-
-    local cooldown = skill:FindFirstChild('Cooldown') and skill.Cooldown.Value or 30
-    nextCursedEnhancement = now + cooldown
 end
+
+local bindCursedEnhancement = function(character)
+    character:GetAttributeChangedSignal('CursedEnhancement'):Connect(function()
+        if Character == character and not character:GetAttribute('CursedEnhancement') then
+            useCursedEnhancement()
+        end
+    end)
+    task.spawn(function()
+        local entity = character:WaitForChild('Entity', 5)
+        local stamina = entity and entity:WaitForChild('Stamina', 5)
+        if not stamina then return end
+        stamina.Changed:Connect(function()
+            if Character == character then useCursedEnhancement() end
+        end)
+    end)
+end
+bindCursedEnhancement(Character)
+LocalPlayer.CharacterAdded:Connect(bindCursedEnhancement)
 
 Autofarm:AddToggle('Autofarm', { Text = 'Enabled' }):OnChanged(function()
     if Toggles.Killaura then Toggles.Killaura:SetValue(Toggles.Autofarm.Value) end
+    if Toggles.Autofarm.Value then useCursedEnhancement() end
     toggleLerp(Toggles.Autofarm)
     enableLinearVelocity(Toggles.Autofarm.Value)
     toggleNoclip(Toggles.Autofarm)
@@ -4555,6 +4687,13 @@ local syncDungeonAutomation = function()
 end
 
 HalloweenAutomation:AddToggle('HalloweenAutofarm', { Text = 'Autofarm' }):OnChanged(function(value)
+    if value and game.PlaceId ~= HalloweenDungeonPlace then
+        Toggles.HalloweenAutofarm:SetValue(false)
+        HalloweenStatus:SetText('Spooky Dungeon only\nAutofarm was not enabled')
+        Library:Notify('Halloween Autofarm only works in the Spooky Dungeon')
+        return
+    end
+    updateHalloweenStatus()
     halloweenPlayerCount = value and #Players:GetPlayers() or nil
     Toggles.Autowalk:SetValue(false)
     if value then Options.KillauraRange:SetValue(140) end
@@ -4755,6 +4894,569 @@ HalloweenDoors:AddToggle('HalloweenAutoDoors', { Text = 'Auto doors' }):OnChange
     task.spawn(runHalloweenDoors, halloweenDoorGeneration)
 end)
 
+local HalloweenParty = Halloween:AddLeftGroupbox('Dungeon party + recovery')
+local halloweenAutoPartyToggle = HalloweenParty:AddToggle('HalloweenAutoParty', {
+    Text = 'Auto party + stuck rejoin'
+})
+HalloweenParty:AddSlider('HalloweenPartyStartPlayers', {
+    Text = 'Start at players',
+    Default = 1,
+    Min = 1,
+    Max = 8,
+    Rounding = 0
+})
+HalloweenParty:AddDropdown('HalloweenAutoJoinHost', {
+    Text = 'Auto join host (optional)',
+    Values = {},
+    AllowNull = true
+})
+local HalloweenPartyStatus = HalloweenParty:AddLabel('Stopped')
+local HalloweenMainPlace = 540240728
+local HalloweenPartyLocationIndex = 26
+local TeleportService = game:GetService('TeleportService')
+local halloweenPartyGeneration = 0
+local halloweenPartyActionAt = 0
+local halloweenPartyHostUserIds = {}
+local halloweenRecoveryInProgress = false
+local halloweenRecoveryPending = false
+local halloweenDungeonSignature
+local halloweenDungeonSignatureChanged = os.clock()
+local halloweenRecoveryPath = AUTOEXEC_FOLDER .. '/halloween-recovery'
+pcall(function()
+    halloweenRecoveryPending = isfile(halloweenRecoveryPath) and readfile(halloweenRecoveryPath) == 'true'
+end)
+
+local setHalloweenRecoveryPending = function(value)
+    value = value == true
+    if halloweenRecoveryPending == value then return end
+    halloweenRecoveryPending = value
+    pcall(writefile, halloweenRecoveryPath, tostring(value))
+end
+
+local refreshHalloweenPartyHosts = function()
+    local names = {}
+    for _, player in ipairs(Players:GetPlayers()) do table.insert(names, player.Name) end
+    table.sort(names)
+    local selected = Options.HalloweenAutoJoinHost.Value
+    if selected and selected ~= '' and not table.find(names, selected) then
+        table.insert(names, selected)
+        table.sort(names)
+    end
+    Options.HalloweenAutoJoinHost:SetValues(names)
+    if selected and Options.HalloweenAutoJoinHost.Value ~= selected then
+        Options.HalloweenAutoJoinHost:SetValue(selected)
+    end
+end
+refreshHalloweenPartyHosts()
+Players.PlayerAdded:Connect(refreshHalloweenPartyHosts)
+Players.PlayerRemoving:Connect(refreshHalloweenPartyHosts)
+
+local halloweenPartyActionReady = function(interval)
+    local now = os.clock()
+    if now - halloweenPartyActionAt < (interval or 2) then return false end
+    halloweenPartyActionAt = now
+    return true
+end
+
+local getLocalHalloweenParty = function()
+    local partyId = LocalPlayer:GetAttribute('PartyID')
+    if partyId == nil then return nil, false end
+    local party = ReplicatedStorage.LobbyParties:FindFirstChild(tostring(partyId))
+    return party, true
+end
+
+local getHalloweenPartyMemberCount = function(party)
+    local count = 0
+    for key in pairs(party:GetAttributes()) do
+        if tonumber(key) then count += 1 end
+    end
+    return count
+end
+
+local findSelectedHalloweenParty = function(userId)
+    for _, party in ipairs(ReplicatedStorage.LobbyParties:GetChildren()) do
+        if party:GetAttribute('PlaceId') == HalloweenDungeonPlace
+            and party:GetAttribute('Host') == userId then
+            return party
+        end
+    end
+    return nil
+end
+
+local getSelectedHalloweenHostId = function(username)
+    if not username or username == '' then return nil end
+    local cached = halloweenPartyHostUserIds[username]
+    if cached then return cached end
+    local ok, userId = pcall(Players.GetUserIdFromNameAsync, Players, username)
+    if not ok then return nil end
+    halloweenPartyHostUserIds[username] = userId
+    return userId
+end
+
+local hasLivingHalloweenMobs = function()
+    for _, mob in ipairs(Mobs:GetChildren()) do
+        if mob:IsA('Model') and mob:FindFirstChild('HumanoidRootPart') then
+            local entity = mob:FindFirstChild('Entity')
+            local health = entity and entity:FindFirstChild('Health')
+            if health and health.Value > 0 then return true end
+        end
+    end
+    return false
+end
+
+local recoverBrokenHalloweenDungeon = function(generation)
+    if halloweenRecoveryInProgress then return end
+    halloweenRecoveryInProgress = true
+    setHalloweenRecoveryPending(true)
+    HalloweenPartyStatus:SetText('Wave appears stuck - returning to lobby...')
+    Event:FireServer('UniqueFloorTypes', { 'Dungeons', 'Return' })
+    task.delay(12, function()
+        if generation ~= halloweenPartyGeneration
+            or not Toggles.HalloweenAutoParty.Value
+            or game.PlaceId ~= HalloweenDungeonPlace then return end
+        local profile = ReplicatedStorage.Profiles:FindFirstChild(LocalPlayer.Name)
+        if profile and profile:FindFirstChild('TELEPORTING') then return end
+        HalloweenPartyStatus:SetText('Return did not respond - teleporting to lobby...')
+        pcall(TeleportService.Teleport, TeleportService, HalloweenMainPlace, LocalPlayer)
+    end)
+end
+
+local monitorBrokenHalloweenDungeon = function(generation)
+    if game.PlaceId ~= HalloweenDungeonPlace
+        or not Toggles.HalloweenAutofarm.Value
+        or DungeonRewards.Visible
+        or halloweenRecoveryInProgress then
+        halloweenDungeonSignature = nil
+        return
+    end
+    local timeLimit = workspace:GetAttribute('DungeonTimeLimitFormatted')
+    local countdown = workspace:GetAttribute('DungeonCountdown')
+    if timeLimit == nil and countdown == nil then
+        halloweenDungeonSignature = nil
+        return
+    end
+
+    local now = os.clock()
+    local signature = tostring(timeLimit) .. '|' .. tostring(countdown)
+    if signature ~= halloweenDungeonSignature then
+        halloweenDungeonSignature = signature
+        halloweenDungeonSignatureChanged = now
+        return
+    end
+    if hasLivingHalloweenMobs() then
+        halloweenDungeonSignatureChanged = now
+        return
+    end
+    if now - halloweenDungeonSignatureChanged >= 60 then
+        recoverBrokenHalloweenDungeon(generation)
+    end
+end
+
+local syncHalloweenParty = function(generation)
+    if game.PlaceId == HalloweenDungeonPlace then
+        halloweenRecoveryInProgress = false
+        if halloweenRecoveryPending then
+            setHalloweenRecoveryPending(false)
+            if not Toggles.HalloweenAutofarm.Value then
+                Toggles.HalloweenAutofarm:SetValue(true)
+            end
+        end
+        monitorBrokenHalloweenDungeon(generation)
+        return
+    end
+    halloweenRecoveryInProgress = false
+    halloweenDungeonSignature = nil
+    if game.PlaceId ~= HalloweenMainPlace then
+        HalloweenPartyStatus:SetText('Waiting for the main lobby...')
+        return
+    end
+
+    local localParty, hasPartyId = getLocalHalloweenParty()
+    if hasPartyId and not localParty then
+        HalloweenPartyStatus:SetText('Waiting for party data...')
+        return
+    end
+
+    local selectedHost = Options.HalloweenAutoJoinHost.Value
+    if selectedHost == LocalPlayer.Name then selectedHost = nil end
+    if selectedHost and selectedHost ~= '' then
+        local hostId = getSelectedHalloweenHostId(selectedHost)
+        if not hostId then
+            HalloweenPartyStatus:SetText('Finding ' .. selectedHost .. '...')
+            return
+        end
+        local targetParty = findSelectedHalloweenParty(hostId)
+        if localParty and localParty ~= targetParty then
+            if halloweenPartyActionReady() then
+                Event:FireServer('UniqueFloorTypes', { 'Parties', 'LeaveParty' })
+                HalloweenPartyStatus:SetText('Leaving the current party...')
+            end
+            return
+        end
+        if not targetParty then
+            HalloweenPartyStatus:SetText('Waiting for ' .. selectedHost .. "'s Spooky Dungeon party...")
+            return
+        end
+        if not localParty then
+            if halloweenPartyActionReady() then
+                Event:FireServer('UniqueFloorTypes', { 'Parties', 'JoinParty', targetParty.Name })
+                HalloweenPartyStatus:SetText('Joining ' .. selectedHost .. '...')
+            end
+            return
+        end
+        setHalloweenRecoveryPending(true)
+        HalloweenPartyStatus:SetText('Joined ' .. selectedHost .. ' - waiting for the host to start')
+        return
+    end
+
+    if localParty and (localParty:GetAttribute('PlaceId') ~= HalloweenDungeonPlace
+        or localParty:GetAttribute('Host') ~= LocalPlayer.UserId) then
+        if halloweenPartyActionReady() then
+            Event:FireServer('UniqueFloorTypes', { 'Parties', 'LeaveParty' })
+            HalloweenPartyStatus:SetText('Leaving the unrelated party...')
+        end
+        return
+    end
+    if not localParty then
+        if halloweenPartyActionReady() then
+            Event:FireServer('UniqueFloorTypes', { 'Parties', 'CreateParty', HalloweenPartyLocationIndex })
+            HalloweenPartyStatus:SetText('Creating a Spooky Dungeon party...')
+        end
+        return
+    end
+
+    setHalloweenRecoveryPending(true)
+    if localParty:GetAttribute('Status') ~= 'Public' then
+        if halloweenPartyActionReady() then
+            Event:FireServer('UniqueFloorTypes', { 'Parties', 'ToggleStatus' })
+            HalloweenPartyStatus:SetText('Setting the party to public...')
+        end
+        return
+    end
+
+    local members = getHalloweenPartyMemberCount(localParty)
+    local required = Options.HalloweenPartyStartPlayers.Value
+    HalloweenPartyStatus:SetText(`Public party: {members}/{required} players`)
+    if members >= required and halloweenPartyActionReady(4) then
+        HalloweenPartyStatus:SetText('Starting the Spooky Dungeon...')
+        ReplicatedStorage.Function:InvokeServer('UniqueFloorTypes', { 'Parties', 'Start' })
+    end
+end
+
+halloweenAutoPartyToggle:OnChanged(function(value)
+    halloweenPartyGeneration += 1
+    if not value then
+        setHalloweenRecoveryPending(false)
+        HalloweenPartyStatus:SetText('Stopped')
+        return
+    end
+    local generation = halloweenPartyGeneration
+    HalloweenPartyStatus:SetText('Auto party and stuck-wave monitoring enabled')
+    task.spawn(function()
+        while Toggles.HalloweenAutoParty.Value and generation == halloweenPartyGeneration do
+            local ok, message = xpcall(syncHalloweenParty, debug.traceback, generation)
+            if not ok then
+                HalloweenPartyStatus:SetText('Party error - retrying...')
+                warn('[KujosPanel] Auto party: ' .. tostring(message))
+            end
+            task.wait(1)
+        end
+    end)
+end)
+
+
+local HalloweenLeaderboardGroup = Halloween:AddRightGroupbox('Spooky Dungeon leaderboard')
+local HalloweenLeaderboardSummary = HalloweenLeaderboardGroup:AddLabel('Your rank: loading...\nTop player: loading...')
+local HalloweenLeaderboardList = HalloweenLeaderboardGroup:AddScrollingList('HalloweenLeaderboard', {
+    Height = 240,
+    RankTitle = 'RANK',
+    PlayerTitle = 'PLAYER',
+    RunsTitle = 'RUNS'
+})
+local HalloweenLeaderboardStat = 'WeeklyHallow26Dungeons'
+local HalloweenHttpService = game:GetService('HttpService')
+local halloweenLeaderboardEntries = {}
+local halloweenLeaderboardOwnRank
+local halloweenLeaderboardOwnRuns = 0
+local halloweenLeaderboardRenderSignature
+local halloweenLeaderboardCachePath = AUTOEXEC_FOLDER .. '/halloween-leaderboard.json'
+getgenv().KujosHalloweenLeaderboardVersion = (getgenv().KujosHalloweenLeaderboardVersion or 0) + 1
+local halloweenLeaderboardVersion = getgenv().KujosHalloweenLeaderboardVersion
+
+local halloweenLeaderboardNumber = function(value)
+    if type(value) == 'number' then return value end
+    if type(value) ~= 'string' then return nil end
+    local cleaned = value:gsub(',', '')
+    return tonumber(cleaned:match('%-?%d+%.?%d*') or '')
+end
+
+local halloweenLeaderboardTrim = function(value)
+    return tostring(value or ''):match('^%s*(.-)%s*$')
+end
+
+local getHalloweenLeaderboardOwnRuns = function()
+    local profile = ReplicatedStorage.Profiles:FindFirstChild(LocalPlayer.Name)
+    local leaderboards = profile and profile:FindFirstChild('Leaderboards')
+    local value = leaderboards and leaderboards:GetAttribute(HalloweenLeaderboardStat .. '_LS')
+    return halloweenLeaderboardNumber(value) or halloweenLeaderboardOwnRuns or 0
+end
+
+local sortHalloweenLeaderboard = function(entries)
+    table.sort(entries, function(a, b)
+        if a.Rank and b.Rank and a.Rank ~= b.Rank then return a.Rank < b.Rank end
+        if a.Rank and not b.Rank then return true end
+        if b.Rank and not a.Rank then return false end
+        if (a.Runs or 0) ~= (b.Runs or 0) then return (a.Runs or 0) > (b.Runs or 0) end
+        return tostring(a.Name) < tostring(b.Name)
+    end)
+    for index, entry in ipairs(entries) do entry.Rank = entry.Rank or index end
+    return entries
+end
+
+local normalizeHalloweenLeaderboard = function(source)
+    if type(source) ~= 'table' then return {} end
+    local listSource = source.Rankings or source.Entries or source.List or source.Data or source
+    if type(listSource) ~= 'table' then return {} end
+    local entries = {}
+    for key, value in pairs(listSource) do
+        if type(value) == 'table' then
+            local name = value.Name or value.Username or value.UserName or value.PlayerName or value.DisplayName
+            local userId = value.UserId or value.UserID or value.Userid
+            local runs = halloweenLeaderboardNumber(value.Runs or value.Score or value.Value or value.Amount or value.Count)
+            local rank = halloweenLeaderboardNumber(value.Rank or value.Position or value.Place)
+            if not name and type(key) == 'string' then name = key end
+            if not name and userId and runs then
+                local ok, resolved = pcall(Players.GetNameFromUserIdAsync, Players, userId)
+                if ok then name = resolved end
+            end
+            if name and runs then
+                table.insert(entries, { Name = tostring(name), UserId = userId, Runs = runs, Rank = rank })
+            end
+        elseif type(value) == 'number' and type(key) == 'string' then
+            table.insert(entries, { Name = key, Runs = value })
+        end
+    end
+    return sortHalloweenLeaderboard(entries)
+end
+
+local renderHalloweenLeaderboard = function()
+    halloweenLeaderboardOwnRuns = getHalloweenLeaderboardOwnRuns()
+    local signature = tostring(halloweenLeaderboardOwnRank) .. '|' .. tostring(halloweenLeaderboardOwnRuns)
+    for _, entry in ipairs(halloweenLeaderboardEntries) do
+        signature ..= `|{entry.Rank}:{entry.Name}:{entry.Runs}`
+    end
+    if signature == halloweenLeaderboardRenderSignature then return end
+    halloweenLeaderboardRenderSignature = signature
+
+    local top = halloweenLeaderboardEntries[1]
+    HalloweenLeaderboardSummary:SetText(
+        `Your rank: {halloweenLeaderboardOwnRank and ('#' .. tostring(halloweenLeaderboardOwnRank)) or 'Unranked'} | Runs: {halloweenLeaderboardOwnRuns}\n`
+        .. (top and `Top: {top.Name} - {top.Runs} runs` or 'Top player: unavailable')
+    )
+    HalloweenLeaderboardList:SetEntries(halloweenLeaderboardEntries)
+end
+
+local saveHalloweenLeaderboard = function()
+    pcall(function()
+        writefile(halloweenLeaderboardCachePath, HalloweenHttpService:JSONEncode({
+            Entries = halloweenLeaderboardEntries,
+            OwnRank = halloweenLeaderboardOwnRank,
+            OwnRuns = halloweenLeaderboardOwnRuns,
+        }))
+    end)
+end
+
+local setHalloweenLeaderboardData = function(entries, ownRank)
+    local unique = {}
+    local cleaned = {}
+    for _, entry in ipairs(entries or {}) do
+        local key = entry.UserId and ('id:' .. tostring(entry.UserId)) or string.lower(tostring(entry.Name))
+        if not unique[key] then
+            unique[key] = true
+            entry.Local = entry.UserId == LocalPlayer.UserId or entry.Name == LocalPlayer.Name
+            if entry.Local then halloweenLeaderboardOwnRank = entry.Rank end
+            table.insert(cleaned, entry)
+        end
+    end
+    halloweenLeaderboardEntries = sortHalloweenLeaderboard(cleaned)
+    halloweenLeaderboardOwnRank = halloweenLeaderboardNumber(ownRank) or halloweenLeaderboardOwnRank
+    halloweenLeaderboardOwnRuns = getHalloweenLeaderboardOwnRuns()
+    for _, entry in ipairs(halloweenLeaderboardEntries) do
+        if entry.Local then
+            halloweenLeaderboardOwnRank = entry.Rank
+            halloweenLeaderboardOwnRuns = entry.Runs
+        end
+    end
+    renderHalloweenLeaderboard()
+    saveHalloweenLeaderboard()
+end
+
+pcall(function()
+    if not isfile(halloweenLeaderboardCachePath) then return end
+    local data = HalloweenHttpService:JSONDecode(readfile(halloweenLeaderboardCachePath))
+    halloweenLeaderboardEntries = type(data.Entries) == 'table' and data.Entries or {}
+    halloweenLeaderboardOwnRank = halloweenLeaderboardNumber(data.OwnRank)
+    halloweenLeaderboardOwnRuns = halloweenLeaderboardNumber(data.OwnRuns) or 0
+    renderHalloweenLeaderboard()
+end)
+renderHalloweenLeaderboard()
+
+ReplicatedStorage.RankedCacheUpdated.OnClientEvent:Connect(function(...)
+    if halloweenLeaderboardVersion ~= getgenv().KujosHalloweenLeaderboardVersion then return end
+    local args = { ... }
+    local statFound = false
+    local source
+    local ownRank
+    for _, argument in ipairs(args) do
+        if type(argument) == 'string' and argument == HalloweenLeaderboardStat then
+            statFound = true
+        elseif type(argument) == 'number' then
+            ownRank = argument
+        elseif type(argument) == 'table' then
+            ownRank = argument.OwnRank or argument.LocalRank or ownRank
+            if argument[HalloweenLeaderboardStat] then
+                statFound = true
+                source = argument[HalloweenLeaderboardStat]
+            elseif argument.Stat == HalloweenLeaderboardStat
+                or argument.Leaderboard == HalloweenLeaderboardStat
+                or argument.Key == HalloweenLeaderboardStat then
+                statFound = true
+                source = argument.Rankings or argument.Entries or argument.List or argument.Data
+            elseif statFound and not source then
+                source = argument
+            end
+        end
+    end
+    if statFound and type(source) == 'table' then
+        ownRank = source.OwnRank or source.LocalRank or ownRank
+        setHalloweenLeaderboardData(normalizeHalloweenLeaderboard(source), ownRank)
+    end
+end)
+
+local readHalloweenLeaderboardBoard = function(board)
+    local identity = string.lower(board:GetFullName())
+    local halloween = string.find(identity, 'hallow', 1, true) ~= nil
+        or string.find(identity, 'spooky', 1, true) ~= nil
+    local labels = {}
+    local entries = {}
+    local seen = {}
+    local ownRank
+
+    local addEntry = function(rank, name, runs)
+        name = halloweenLeaderboardTrim(name)
+        runs = halloweenLeaderboardNumber(runs)
+        rank = halloweenLeaderboardNumber(rank)
+        if name == '' or not runs then return end
+        local key = string.lower(name)
+        if seen[key] then return end
+        seen[key] = true
+        table.insert(entries, { Name = name, Runs = runs, Rank = rank })
+    end
+
+    for _, object in ipairs(board:GetDescendants()) do
+        if object:IsA('TextLabel') or object:IsA('TextButton') then
+            local text = halloweenLeaderboardTrim(object.Text)
+            if text ~= '' then
+                table.insert(labels, { Object = object, Text = text })
+                local lower = string.lower(text)
+                if string.find(lower, 'hallow', 1, true) or string.find(lower, 'spooky', 1, true) then
+                    halloween = true
+                end
+                if string.find(lower, 'your rank', 1, true) then ownRank = halloweenLeaderboardNumber(text) end
+                local rank, name, runs = text:match('^#?(%d+)%s+(.-)%s+([%d,]+)$')
+                if rank and name and runs then addEntry(rank, name, runs) end
+            end
+        end
+    end
+
+    for _, item in ipairs(labels) do
+        local object = item.Object
+        local labelName = string.lower(object.Name)
+        if labelName == 'name' or string.find(labelName, 'username', 1, true)
+            or string.find(labelName, 'playername', 1, true) then
+            local ancestor = object.Parent
+            for _ = 1, 3 do
+                if not ancestor or ancestor == board then break end
+                local rank, runs
+                for _, sibling in ipairs(ancestor:GetDescendants()) do
+                    if (sibling:IsA('TextLabel') or sibling:IsA('TextButton')) and sibling ~= object then
+                        local text = halloweenLeaderboardTrim(sibling.Text)
+                        local siblingName = string.lower(sibling.Name)
+                        if not rank and (string.find(siblingName, 'rank', 1, true) or text:match('^#%d+$')) then
+                            rank = text
+                        elseif not runs and (string.find(siblingName, 'run', 1, true)
+                            or string.find(siblingName, 'score', 1, true)
+                            or string.find(siblingName, 'value', 1, true)
+                            or text:match('^[%d,]+$')) then
+                            runs = text
+                        end
+                    end
+                end
+                if runs then
+                    addEntry(rank, item.Text, runs)
+                    break
+                end
+                ancestor = ancestor.Parent
+            end
+        end
+    end
+
+    for _, object in ipairs(board:GetDescendants()) do
+        if object:IsA('Frame') then
+            local direct = {}
+            for _, child in ipairs(object:GetChildren()) do
+                if child:IsA('TextLabel') or child:IsA('TextButton') then table.insert(direct, child) end
+            end
+            if #direct >= 3 then
+                local name, rank, runs
+                for _, child in ipairs(direct) do
+                    local text = halloweenLeaderboardTrim(child.Text)
+                    local lowerName = string.lower(child.Name)
+                    local numeric = text:match('^#?[%d,]+$')
+                    if numeric and (string.find(lowerName, 'rank', 1, true) or text:sub(1, 1) == '#') then
+                        rank = text
+                    elseif numeric and not runs then
+                        runs = text
+                    elseif not name and text ~= '' and not string.find(lowerName, 'player', 1, true)
+                        and not string.find(lowerName, 'rank', 1, true) and not string.find(lowerName, 'run', 1, true) then
+                        name = text
+                    end
+                end
+                if name and runs then addEntry(rank, name, runs) end
+            end
+        end
+    end
+    return halloween, entries, ownRank
+end
+
+local scanHalloweenLeaderboards = function()
+    for _, object in ipairs(workspace:GetDescendants()) do
+        if object:IsA('SurfaceGui') and object.Name == 'Rankings' then
+            local halloween, entries, ownRank = readHalloweenLeaderboardBoard(object)
+            if halloween and #entries > 0 then
+                setHalloweenLeaderboardData(entries, ownRank)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+task.spawn(function()
+    while getgenv().KujosPanel and halloweenLeaderboardVersion == getgenv().KujosHalloweenLeaderboardVersion do
+        local ok, found = pcall(scanHalloweenLeaderboards)
+        if not ok then found = false end
+        if #halloweenLeaderboardEntries == 0 then
+            HalloweenLeaderboardList:SetStatus(found and 'No ranked players yet'
+                or 'Waiting for Halloween leaderboard data. The main lobby replicates the live board.')
+        else
+            HalloweenLeaderboardList:SetStatus('No ranked players yet')
+        end
+        renderHalloweenLeaderboard()
+        task.wait(5)
+    end
+end)
+
 local Settings = Window:AddTab('Settings', 'settings')
 
 local Menu = Settings:AddLeftGroupbox('Menu', 'menu')
@@ -4774,8 +5476,8 @@ Menu:AddToggle('Autoexecute', { Text = 'Autoexecute', Default = autoexecute }):O
 end)
 
 Menu:AddButton("Unload Script", function()
-    for _, toggle in next, Toggles do
-        if toggle.Value then
+    for name, toggle in next, Toggles do
+        if name ~= 'Autoexecute' and name ~= 'AutoloadConfig' and toggle.Value then
             toggle:SetValue(false)
         end
     end
@@ -4830,7 +5532,7 @@ local encodeValue = function(value)
     end
 end
 
-local saveConfiguration = function()
+local saveConfiguration = function(silent)
     local data = { Toggles = {}, Options = {} }
     for name, toggle in next, Toggles do
         data.Toggles[name] = toggle.Value == true
@@ -4844,17 +5546,26 @@ local saveConfiguration = function()
         pcall(makefolder, AUTOEXEC_FOLDER .. '/configs')
     end
     local success, encoded = pcall(HttpService.JSONEncode, HttpService, data)
-    if not success then return Library:Notify('Could not encode this configuration') end
+    if not success then
+        if not silent then Library:Notify('Could not encode this configuration') end
+        return
+    end
     local ok, err = pcall(writefile, configPath(), encoded)
-    Library:Notify(ok and 'Configuration saved' or `Save failed: {err}`)
+    if not silent then Library:Notify(ok and 'Configuration saved' or `Save failed: {err}`) end
 end
 
-local loadConfiguration = function()
-    if not isfile(configPath()) then return Library:Notify('Configuration not found') end
+local loadConfiguration = function(silent)
+    if not isfile(configPath()) then
+        if not silent then Library:Notify('Configuration not found') end
+        return
+    end
     local success, data = pcall(function()
         return HttpService:JSONDecode(readfile(configPath()))
     end)
-    if not success or type(data) ~= 'table' then return Library:Notify('Configuration is invalid') end
+    if not success or type(data) ~= 'table' then
+        if not silent then Library:Notify('Configuration is invalid') end
+        return
+    end
     for name, value in next, data.Options or {} do
         if name == 'MenuKeybind' and (value == 'End' or value == 'RightShift') then value = 'Tab' end
         local option = Options[name]
@@ -4866,12 +5577,12 @@ local loadConfiguration = function()
         local toggle = Toggles[name]
         if toggle then pcall(toggle.SetValue, toggle, value == true) end
     end
-    Library:Notify('Configuration loaded')
+    if not silent then Library:Notify('Configuration loaded') end
 end
 
 Configuration:AddButton({ Text = 'Save configuration', Func = saveConfiguration })
 Configuration:AddButton({ Text = 'Load configuration', Func = loadConfiguration })
-Configuration:AddToggle('AutoloadConfig', { Text = 'Autoload this config' }):OnChanged(function(value)
+Configuration:AddToggle('AutoloadConfig', { Text = 'Autoload this config', Default = true }):OnChanged(function(value)
     if makefolder then
         pcall(makefolder, AUTOEXEC_FOLDER)
         pcall(makefolder, AUTOEXEC_FOLDER .. '/configs')
@@ -4879,11 +5590,40 @@ Configuration:AddToggle('AutoloadConfig', { Text = 'Autoload this config' }):OnC
     pcall(writefile, AUTOEXEC_FOLDER .. '/autoload', value and tostring(Options.ConfigName.Value) or '')
 end)
 
+if makefolder then
+    pcall(makefolder, AUTOEXEC_FOLDER)
+    pcall(makefolder, AUTOEXEC_FOLDER .. '/configs')
+end
+if not isfile(AUTOEXEC_FOLDER .. '/autoload') then
+    pcall(writefile, AUTOEXEC_FOLDER .. '/autoload', tostring(Options.ConfigName.Value))
+end
 if isfile(AUTOEXEC_FOLDER .. '/autoload')
     and readfile(AUTOEXEC_FOLDER .. '/autoload') == tostring(Options.ConfigName.Value)
     and isfile(configPath()) then
-    task.defer(loadConfiguration)
+    task.defer(loadConfiguration, true)
 end
+
+local autoSaveQueued = false
+local queueAutoSave = function()
+    if autoSaveQueued then return end
+    autoSaveQueued = true
+    task.delay(0.75, function()
+        autoSaveQueued = false
+        if not getgenv().KujosPanel then return end
+        if Toggles.AutoloadConfig.Value then
+            pcall(writefile, AUTOEXEC_FOLDER .. '/autoload', tostring(Options.ConfigName.Value))
+        end
+        saveConfiguration(true)
+    end)
+end
+for _, toggle in next, Toggles do toggle:OnChanged(queueAutoSave) end
+for _, option in next, Options do option:OnChanged(queueAutoSave) end
+task.spawn(function()
+    while getgenv().KujosPanel do
+        task.wait(30)
+        if getgenv().KujosPanel then queueAutoSave() end
+    end
+end)
 
 local Credits = Settings:AddRightGroupbox('Credits')
 Credits:AddLabel('de_Neuublue - Original features')

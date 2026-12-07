@@ -4570,7 +4570,190 @@ HalloweenAutomation:AddToggle('HalloweenAutofarm', { Text = 'Autofarm' }):OnChan
     end)
 end)
 
-HalloweenAutomation:AddLabel('Terror: boss to 35% > adds at range\nMulti-target killaura + last-second nuke dodge')
+HalloweenAutomation:AddLabel('Terror: phase-aware targeting\nTentacles: 32 behind / 18 underground')
+
+local HalloweenDoors = Halloween:AddRightGroupbox('Trick or treat')
+local HalloweenDoorStatus = HalloweenDoors:AddLabel('Doors completed: 0\nStopped')
+local halloweenDoorGeneration = 0
+local halloweenDoorsCompleted = 0
+local halloweenDoorOpenAttribute = LocalPlayer.Name .. '_Open'
+
+local updateHalloweenDoorStatus = function(status)
+    HalloweenDoorStatus:SetText(`Doors completed: {halloweenDoorsCompleted}\n{status}`)
+end
+
+local halloweenDoorValid = function(generation)
+    return Toggles.HalloweenAutoDoors
+        and Toggles.HalloweenAutoDoors.Value
+        and halloweenDoorGeneration == generation
+end
+
+local getHalloweenDoorProfile = function()
+    local profiles = ReplicatedStorage:FindFirstChild('Profiles')
+    return profiles and profiles:FindFirstChild(LocalPlayer.Name)
+end
+
+local getHalloweenDoorCharacter = function()
+    local character = LocalPlayer.Character
+    if not character then return nil end
+    local root = character:FindFirstChild('HumanoidRootPart')
+    local humanoid = character:FindFirstChildWhichIsA('Humanoid')
+    if not root or not humanoid or humanoid.Health <= 0 then return nil end
+    return character, root
+end
+
+local getHalloweenDoorInterior = function(area, spawnPad)
+    local door = area:FindFirstChild('Door', true)
+    local doorPart = door and door.PrimaryPart
+    if not doorPart then
+        return spawnPad.CFrame + Vector3.new(0, 3, 0), nil
+    end
+
+    -- SpawnPad is inside, so its horizontal direction toward the door is outward.
+    local outward = Vector3.new(
+        doorPart.Position.X - spawnPad.Position.X,
+        0,
+        doorPart.Position.Z - spawnPad.Position.Z
+    )
+    if outward.Magnitude < 0.05 then
+        local look = spawnPad.CFrame.LookVector
+        outward = Vector3.new(look.X, 0, look.Z)
+    end
+    if outward.Magnitude < 0.05 then
+        outward = Vector3.new(0, 0, 1)
+    else
+        outward = outward.Unit
+    end
+
+    -- Stay inside and away from the NPC that appears at SpawnPad after knocking.
+    local interior = doorPart.Position - outward * 5
+    local destination = Vector3.new(interior.X, spawnPad.Position.Y + 3, interior.Z)
+    return CFrame.lookAt(destination, destination + outward), doorPart
+end
+
+local findActiveHalloweenDoor = function()
+    local doors = workspace:FindFirstChild('Doors')
+    if not doors then return nil end
+    for index, area in ipairs(doors:GetChildren()) do
+        local prompt = area:FindFirstChildWhichIsA('ProximityPrompt', true)
+        local spawnPad = area:FindFirstChild('SpawnPad', true)
+        if prompt and prompt.Enabled and spawnPad and spawnPad:IsA('BasePart') then
+            return area, prompt, spawnPad, index
+        end
+    end
+    return nil
+end
+
+local fireHalloweenDoorPrompt = function(prompt)
+    if type(fireproximityprompt) == 'function' then
+        fireproximityprompt(prompt)
+    else
+        ReplicatedStorage:WaitForChild('TrickOrTreat'):FireServer('Knock')
+    end
+end
+
+local waitForHalloweenDoorReset = function(oldPrompt, generation, timeout)
+    local started = os.clock()
+    while halloweenDoorValid(generation) and os.clock() - started < timeout do
+        local area, prompt = findActiveHalloweenDoor()
+        if area and prompt and prompt ~= oldPrompt then return true end
+        task.wait(0.25)
+    end
+    return false
+end
+
+local runHalloweenDoors = function(generation)
+    while halloweenDoorValid(generation) do
+        local ok, message = xpcall(function()
+            local profile = getHalloweenDoorProfile()
+            if not profile or profile:GetAttribute('TrickOrTreat') ~= true then
+                updateHalloweenDoorStatus('Waiting for the Halloween event...')
+                task.wait(0.6)
+                return
+            end
+
+            local character, root = getHalloweenDoorCharacter()
+            if not character or not root then
+                updateHalloweenDoorStatus('Waiting for your character...')
+                task.wait(0.5)
+                return
+            end
+
+            local area, prompt, spawnPad, index = findActiveHalloweenDoor()
+            if not area then
+                updateHalloweenDoorStatus('Waiting for the next door...')
+                task.wait(0.35)
+                return
+            end
+
+            if area:GetAttribute(halloweenDoorOpenAttribute) == true then
+                updateHalloweenDoorStatus('Door complete - waiting for reset...')
+                waitForHalloweenDoorReset(prompt, generation, 30)
+                return
+            end
+
+            updateHalloweenDoorStatus('Moving inside door ' .. tostring(index) .. '...')
+            local destination = getHalloweenDoorInterior(area, spawnPad)
+            root.CFrame = destination
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+            task.wait(0.35)
+            if not halloweenDoorValid(generation) then return end
+
+            local currentArea, currentPrompt = findActiveHalloweenDoor()
+            if currentArea ~= area or currentPrompt ~= prompt or not prompt.Parent then return end
+
+            updateHalloweenDoorStatus('Knocking on door ' .. tostring(index) .. '...')
+            fireHalloweenDoorPrompt(prompt)
+
+            local confirmed = false
+            local started = os.clock()
+            while halloweenDoorValid(generation) and os.clock() - started < 10 do
+                if area:GetAttribute(halloweenDoorOpenAttribute) == true then
+                    confirmed = true
+                    break
+                end
+                local newArea, newPrompt = findActiveHalloweenDoor()
+                if newArea and newPrompt and newPrompt ~= prompt then
+                    confirmed = true
+                    break
+                end
+                task.wait(0.15)
+            end
+
+            if confirmed then
+                halloweenDoorsCompleted += 1
+                updateHalloweenDoorStatus('Door complete - waiting for reset...')
+                waitForHalloweenDoorReset(prompt, generation, 30)
+            elseif halloweenDoorValid(generation) then
+                updateHalloweenDoorStatus('No confirmation - checking again...')
+                task.wait(1)
+            end
+        end, debug.traceback)
+
+        if not ok and halloweenDoorValid(generation) then
+            updateHalloweenDoorStatus('Error - retrying shortly')
+            warn('[KujosPanel] Auto doors: ' .. tostring(message))
+            task.wait(1)
+        end
+    end
+end
+
+HalloweenDoors:AddToggle('HalloweenAutoDoors', { Text = 'Auto doors' }):OnChanged(function(value)
+    halloweenDoorGeneration += 1
+    if not value then
+        updateHalloweenDoorStatus('Stopped')
+        return
+    end
+    if game.PlaceId ~= 540240728 then
+        Toggles.HalloweenAutoDoors:SetValue(false)
+        updateHalloweenDoorStatus('Only available in the main Swordburst 2 place')
+        Library:Notify('Auto doors requires the main Swordburst 2 place')
+        return
+    end
+    updateHalloweenDoorStatus('Starting...')
+    task.spawn(runHalloweenDoors, halloweenDoorGeneration)
+end)
 
 local Settings = Window:AddTab('Settings', 'settings')
 

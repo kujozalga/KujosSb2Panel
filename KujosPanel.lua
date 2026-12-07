@@ -3776,7 +3776,9 @@ Misc1:AddDropdown('PerformanceBoosters', {
 }):OnChanged(function(values)
     RunService:Set3dRenderingEnabled(not values['Disable rendering'])
     if setfpscap then
-        setfpscap(values['Limit FPS'] and 15 or UserSettings():GetService('UserGameSettings').FramerateCap)
+        local fpsCap = UserSettings():GetService('UserGameSettings').FramerateCap
+        if fpsCap <= 0 then fpsCap = 240 end
+        setfpscap(values['Limit FPS'] and 15 or fpsCap)
     end
 end)
 
@@ -4589,15 +4591,29 @@ if RequiredServices then
     SwingCheats:AddDivider()
 end
 
+local setSwingConstant = function(func, index, expectedValue, value)
+    local ok, constants = pcall(debug.getconstants, func)
+    if not ok or type(constants) ~= 'table' then return false end
+    if type(constants[index]) == 'number' then
+        return pcall(debug.setconstant, func, index, value)
+    end
+    for constantIndex, constant in pairs(constants) do
+        if type(constant) == 'number' and math.abs(constant - expectedValue) < 0.0001 then
+            return pcall(debug.setconstant, func, constantIndex, value)
+        end
+    end
+    return false
+end
+
 if swingFunction then
     SwingCheats:AddSlider('SwingDelay', { Text = 'Swing delay', Default = 0.55, Min = 0.25, Max = 0.85, Rounding = 2, Suffix = 's' })
     :OnChanged(function()
-        debug.setconstant(swingFunction, 13, Options.SwingDelay.Value)
+        setSwingConstant(swingFunction, 13, 0.55, Options.SwingDelay.Value)
     end)
 
     SwingCheats:AddSlider('BurstDelayReduction', { Text = 'Burst delay reduction', Default = 0.2, Min = 0, Max = 0.4, Rounding = 2, Suffix = 's' })
     :OnChanged(function()
-        debug.setconstant(swingFunction, 14, Options.BurstDelayReduction.Value)
+        setSwingConstant(swingFunction, 14, 0.2, Options.BurstDelayReduction.Value)
     end)
 
     SwingCheats:AddDivider()
@@ -4919,8 +4935,7 @@ local halloweenPartyActionAt = 0
 local halloweenPartyHostUserIds = {}
 local halloweenRecoveryInProgress = false
 local halloweenRecoveryPending = false
-local halloweenDungeonSignature
-local halloweenDungeonSignatureChanged = os.clock()
+local halloweenNoLivingMobsSince
 local halloweenRecoveryPath = AUTOEXEC_FOLDER .. '/halloween-recovery'
 pcall(function()
     halloweenRecoveryPending = isfile(halloweenRecoveryPath) and readfile(halloweenRecoveryPath) == 'true'
@@ -5026,46 +5041,39 @@ local monitorBrokenHalloweenDungeon = function(generation)
         or not Toggles.HalloweenAutofarm.Value
         or DungeonRewards.Visible
         or halloweenRecoveryInProgress then
-        halloweenDungeonSignature = nil
+        halloweenNoLivingMobsSince = nil
         return
     end
-    local timeLimit = workspace:GetAttribute('DungeonTimeLimitFormatted')
-    local countdown = workspace:GetAttribute('DungeonCountdown')
-    if timeLimit == nil and countdown == nil then
-        halloweenDungeonSignature = nil
+    if hasLivingHalloweenMobs() then
+        halloweenNoLivingMobsSince = nil
         return
     end
 
     local now = os.clock()
-    local signature = tostring(timeLimit) .. '|' .. tostring(countdown)
-    if signature ~= halloweenDungeonSignature then
-        halloweenDungeonSignature = signature
-        halloweenDungeonSignatureChanged = now
+    if not halloweenNoLivingMobsSince then
+        halloweenNoLivingMobsSince = now
         return
     end
-    if hasLivingHalloweenMobs() then
-        halloweenDungeonSignatureChanged = now
-        return
+    local elapsed = now - halloweenNoLivingMobsSince
+    if elapsed >= 10 then
+        HalloweenPartyStatus:SetText(`No living mobs for {math.floor(elapsed)}s - monitoring for a stuck wave`)
     end
-    if now - halloweenDungeonSignatureChanged >= 60 then
-        recoverBrokenHalloweenDungeon(generation)
-    end
+    if elapsed >= 60 then recoverBrokenHalloweenDungeon(generation) end
 end
 
 local syncHalloweenParty = function(generation)
     if game.PlaceId == HalloweenDungeonPlace then
         halloweenRecoveryInProgress = false
-        if halloweenRecoveryPending then
-            setHalloweenRecoveryPending(false)
-            if not Toggles.HalloweenAutofarm.Value then
-                Toggles.HalloweenAutofarm:SetValue(true)
-            end
+        if halloweenRecoveryPending then setHalloweenRecoveryPending(false) end
+        if not Toggles.HalloweenAutofarm.Value then
+            Toggles.HalloweenAutofarm:SetValue(true)
+            HalloweenPartyStatus:SetText('Dungeon active - Autofarm and stuck-wave monitoring enabled')
         end
         monitorBrokenHalloweenDungeon(generation)
         return
     end
     halloweenRecoveryInProgress = false
-    halloweenDungeonSignature = nil
+    halloweenNoLivingMobsSince = nil
     if game.PlaceId ~= HalloweenMainPlace then
         HalloweenPartyStatus:SetText('Waiting for the main lobby...')
         return
@@ -5532,6 +5540,7 @@ local encodeValue = function(value)
     end
 end
 
+local configurationLoading = true
 local saveConfiguration = function(silent)
     local data = { Toggles = {}, Options = {} }
     for name, toggle in next, Toggles do
@@ -5555,7 +5564,9 @@ local saveConfiguration = function(silent)
 end
 
 local loadConfiguration = function(silent)
+    configurationLoading = true
     if not isfile(configPath()) then
+        configurationLoading = false
         if not silent then Library:Notify('Configuration not found') end
         return
     end
@@ -5563,6 +5574,7 @@ local loadConfiguration = function(silent)
         return HttpService:JSONDecode(readfile(configPath()))
     end)
     if not success or type(data) ~= 'table' then
+        configurationLoading = false
         if not silent then Library:Notify('Configuration is invalid') end
         return
     end
@@ -5577,6 +5589,7 @@ local loadConfiguration = function(silent)
         local toggle = Toggles[name]
         if toggle then pcall(toggle.SetValue, toggle, value == true) end
     end
+    configurationLoading = false
     if not silent then Library:Notify('Configuration loaded') end
 end
 
@@ -5597,19 +5610,25 @@ end
 if not isfile(AUTOEXEC_FOLDER .. '/autoload') then
     pcall(writefile, AUTOEXEC_FOLDER .. '/autoload', tostring(Options.ConfigName.Value))
 end
-if isfile(AUTOEXEC_FOLDER .. '/autoload')
+local shouldAutoload = isfile(AUTOEXEC_FOLDER .. '/autoload')
     and readfile(AUTOEXEC_FOLDER .. '/autoload') == tostring(Options.ConfigName.Value)
-    and isfile(configPath()) then
-    task.defer(loadConfiguration, true)
-end
+    and isfile(configPath())
+task.defer(function()
+    if shouldAutoload then loadConfiguration(true) end
+    configurationLoading = false
+    saveConfiguration(true)
+    task.delay(1, function()
+        if getgenv().KujosPanel then saveConfiguration(true) end
+    end)
+end)
 
 local autoSaveQueued = false
 local queueAutoSave = function()
-    if autoSaveQueued then return end
+    if configurationLoading or autoSaveQueued then return end
     autoSaveQueued = true
     task.delay(0.75, function()
         autoSaveQueued = false
-        if not getgenv().KujosPanel then return end
+        if configurationLoading or not getgenv().KujosPanel then return end
         if Toggles.AutoloadConfig.Value then
             pcall(writefile, AUTOEXEC_FOLDER .. '/autoload', tostring(Options.ConfigName.Value))
         end

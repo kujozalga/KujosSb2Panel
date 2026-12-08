@@ -17,6 +17,7 @@ end
 local AUTOEXEC_FOLDER = 'KujosPanel/Swordburst 2'
 local AUTOEXEC_PATH = AUTOEXEC_FOLDER .. '/KujosPanel.lua'
 local AUTOEXEC_SETTING = AUTOEXEC_FOLDER .. '/autoexec'
+local queue_on_teleport = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
 if makefolder then
     pcall(makefolder, 'KujosPanel')
     pcall(makefolder, AUTOEXEC_FOLDER)
@@ -30,7 +31,6 @@ if writefile and isfile then
         end)
     end
 end
-local queue_on_teleport = queue_on_teleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
 if queue_on_teleport then
     queue_on_teleport([[
         if isfile('KujosPanel/Swordburst 2/autoexec') and readfile('KujosPanel/Swordburst 2/autoexec') == 'true' then
@@ -1281,8 +1281,10 @@ function Library:CreateWindow(config)
     }
     self._window = window
 
+    local mobile
     local function setVisible(value)
         root.Visible = value
+        if mobile then mobile.Visible = not value end
         if not value and Library._openDropdown then Library._openDropdown() end
     end
     window.SetVisible = function(_, value)
@@ -1290,20 +1292,44 @@ function Library:CreateWindow(config)
     end
     close.Activated:Connect(function() setVisible(false) end)
 
-    local mobile = create('TextButton', {
+    mobile = create('TextButton', {
         Name = 'MobileToggle',
         AnchorPoint = Vector2.new(1, 0),
         Position = UDim2.new(1, -16, 0, 80),
-        Size = UDim2.fromOffset(44, 44),
+        Size = UDim2.fromOffset(190, 48),
         AutoButtonColor = false,
-        Font = Enum.Font.GothamBold,
-        Text = 'K',
-        TextSize = 18,
+        Text = '',
+        Visible = not root.Visible,
     }, screen)
-    corner(mobile, 22)
+    corner(mobile, 9)
     stroke(mobile)
-    bind(mobile, 'BackgroundColor3', 'Accent')
-    bind(mobile, 'TextColor3', 'AccentText')
+    bind(mobile, 'BackgroundColor3', 'Sidebar')
+
+    local mobileLogo = create('ImageLabel', {
+        Name = 'Logo',
+        Position = UDim2.fromOffset(4, 4),
+        Size = UDim2.fromOffset(40, 40),
+        BackgroundTransparency = 1,
+        Image = config.ReopenLogo or config.Logo or '',
+        ScaleType = Enum.ScaleType.Crop,
+    }, mobile)
+    corner(mobileLogo, 7)
+
+    local mobileLogoFallback = label(mobile, 'K', 19, true)
+    mobileLogoFallback.Position = UDim2.fromOffset(4, 4)
+    mobileLogoFallback.Size = UDim2.fromOffset(40, 40)
+    mobileLogoFallback.TextXAlignment = Enum.TextXAlignment.Center
+    mobileLogoFallback.Visible = (config.ReopenLogo or config.Logo) == nil
+    bind(mobileLogoFallback, 'TextColor3', 'Accent')
+
+    local mobileTimer = label(mobile, 'Timer:00:00', 13, true)
+    mobileTimer.Position = UDim2.fromOffset(52, 0)
+    mobileTimer.Size = UDim2.new(1, -58, 1, 0)
+    bind(mobileTimer, 'TextColor3', 'Accent')
+
+    window.SetTimer = function(_, value)
+        mobileTimer.Text = 'Timer:' .. tostring(value)
+    end
     mobile.Activated:Connect(function() setVisible(not root.Visible) end)
 
     local notifications = create('Frame', {
@@ -1504,8 +1530,11 @@ local sendTestMessage = function(url)
 end
 
 local logoAsset
-if getcustomasset and isfile and writefile then
+local reopenLogoAsset
+local customAsset = getcustomasset or getsynasset
+if customAsset and isfile and writefile then
     local logoPath = AUTOEXEC_FOLDER .. '/KujosLogo.png'
+    local reopenLogoPath = AUTOEXEC_FOLDER .. '/KujosReopenLogo.png'
     pcall(function()
         if makefolder then
             pcall(makefolder, 'KujosPanel')
@@ -1515,13 +1544,19 @@ if getcustomasset and isfile and writefile then
             local data = game:HttpGet('https://raw.githubusercontent.com/kujozalga/KujosSb2Panel/main/KujosLogo.png')
             if #data > 100 and data:sub(2, 4) == 'PNG' then writefile(logoPath, data) end
         end
-        if isfile(logoPath) then logoAsset = getcustomasset(logoPath) end
+        if not isfile(reopenLogoPath) then
+            local data = game:HttpGet('https://raw.githubusercontent.com/kujozalga/KujosSb2Panel/main/KujosReopenLogo.png')
+            if #data > 100 and data:sub(2, 4) == 'PNG' then writefile(reopenLogoPath, data) end
+        end
+        if isfile(logoPath) then logoAsset = customAsset(logoPath) end
+        if isfile(reopenLogoPath) then reopenLogoAsset = customAsset(reopenLogoPath) end
     end)
 end
 
 local Window = Library:CreateWindow({
     Title = "Kujo's Panel",
     Logo = logoAsset,
+    ReopenLogo = reopenLogoAsset,
     Footer = 'Swordburst 2  |  Custom control panel',
     Center = true,
     AutoShow = true,
@@ -5072,7 +5107,6 @@ local syncHalloweenParty = function(generation)
             HalloweenPartyStatus:SetText('Dungeon active - Autofarm and stuck-wave monitoring enabled')
         end
         monitorBrokenHalloweenDungeon(generation)
-        return
     end
     if game.PlaceId == HalloweenMainPlace then
         halloweenForcePartyRecovery = false
@@ -5081,7 +5115,7 @@ local syncHalloweenParty = function(generation)
     end
     if not dungeonPartyRecovery then halloweenRecoveryInProgress = false end
     halloweenNoLivingMobsSince = nil
-    if game.PlaceId ~= HalloweenMainPlace and not dungeonPartyRecovery then
+    if game.PlaceId ~= HalloweenMainPlace and game.PlaceId ~= HalloweenDungeonPlace then
         HalloweenPartyStatus:SetText('Waiting for the main lobby...')
         return
     end
@@ -5089,6 +5123,12 @@ local syncHalloweenParty = function(generation)
     local localParty, hasPartyId = getLocalHalloweenParty()
     if hasPartyId and not localParty then
         HalloweenPartyStatus:SetText('Waiting for party data...')
+        return
+    end
+    if localParty and localParty:GetAttribute('Host') == LocalPlayer.UserId
+        and localParty:GetAttribute('Status') ~= 'Public' and halloweenPartyActionReady() then
+        Event:FireServer('UniqueFloorTypes', { 'Parties', 'ToggleStatus' })
+        HalloweenPartyStatus:SetText('Setting your party to public...')
         return
     end
 
@@ -5152,7 +5192,8 @@ local syncHalloweenParty = function(generation)
     local members = getHalloweenPartyMemberCount(localParty)
     local required = Options.HalloweenPartyStartPlayers.Value
     HalloweenPartyStatus:SetText(`Public party: {members}/{required} players`)
-    if members >= required and halloweenPartyActionReady(4) then
+    if (game.PlaceId == HalloweenMainPlace or dungeonPartyRecovery)
+        and members >= required and halloweenPartyActionReady(4) then
         HalloweenPartyStatus:SetText('Starting the Spooky Dungeon...')
         ReplicatedStorage.Function:InvokeServer('UniqueFloorTypes', { 'Parties', 'Start' })
     end
@@ -5181,6 +5222,78 @@ halloweenAutoPartyToggle:OnChanged(function(value)
         end
     end)
 end)
+
+
+do
+local HalloweenRunTimerLimit = require(ReplicatedStorage:WaitForChild('DungeonConfig')).TimeLimit or 1200
+local halloweenTimerShared = getgenv()
+local halloweenRunTimer = rawget(halloweenTimerShared, 'KujosHalloweenRunTimer')
+if not halloweenRunTimer then
+    halloweenRunTimer = { JobId = game.JobId, Final = nil, LastRemaining = nil, SawTerror = false }
+    rawset(halloweenTimerShared, 'KujosHalloweenRunTimer', halloweenRunTimer)
+end
+if halloweenRunTimer.JobId ~= game.JobId then
+    halloweenRunTimer.JobId = game.JobId
+    halloweenRunTimer.Final = nil
+    halloweenRunTimer.LastRemaining = nil
+    halloweenRunTimer.SawTerror = false
+end
+getgenv().KujosHalloweenTimerVersion = (getgenv().KujosHalloweenTimerVersion or 0) + 1
+local halloweenTimerVersion = getgenv().KujosHalloweenTimerVersion
+
+local formatHalloweenRunTime = function(seconds)
+    seconds = math.max(0, math.floor(tonumber(seconds) or 0))
+    return string.format('%02d:%02d', math.floor(seconds / 60), seconds % 60)
+end
+
+local getHalloweenRunElapsed = function()
+    local remaining = workspace:GetAttribute('DungeonTimeLimit') or halloweenRunTimer.LastRemaining
+    if type(remaining) ~= 'number' then return halloweenRunTimer.Final or 0 end
+    return math.clamp(HalloweenRunTimerLimit - remaining, 0, HalloweenRunTimerLimit)
+end
+
+local updateHalloweenRunTimer = function()
+    if game.PlaceId ~= HalloweenDungeonPlace then
+        Window:SetTimer(formatHalloweenRunTime(halloweenRunTimer.Final or 0))
+        return
+    end
+
+    local remaining = workspace:GetAttribute('DungeonTimeLimit')
+    if type(remaining) == 'number' then
+        local previous = halloweenRunTimer.LastRemaining
+        if previous and remaining > previous + 5 then
+            halloweenRunTimer.Final = nil
+            halloweenRunTimer.SawTerror = false
+        end
+        halloweenRunTimer.LastRemaining = remaining
+    end
+
+    local terrorPresent = false
+    local terrorDead = false
+    for _, mob in ipairs(Mobs:GetChildren()) do
+        if isTerrorBoss(mob) then
+            terrorPresent = true
+            local entity = mob:FindFirstChild('Entity')
+            local lives = entity and entity:FindFirstChild('HitLives')
+            if lives then
+                if lives.Value > 0 then halloweenRunTimer.SawTerror = true end
+                if lives.Value <= 0 then terrorDead = true end
+            end
+        end
+    end
+    if halloweenRunTimer.SawTerror and (terrorDead or not terrorPresent) and not halloweenRunTimer.Final then
+        halloweenRunTimer.Final = getHalloweenRunElapsed()
+    end
+    Window:SetTimer(formatHalloweenRunTime(halloweenRunTimer.Final or getHalloweenRunElapsed()))
+end
+
+task.spawn(function()
+    while getgenv().KujosPanel and halloweenTimerVersion == getgenv().KujosHalloweenTimerVersion do
+        pcall(updateHalloweenRunTimer)
+        task.wait(0.25)
+    end
+end)
+end
 
 
 local HalloweenLeaderboardGroup = Halloween:AddRightGroupbox('Spooky Dungeon leaderboard')

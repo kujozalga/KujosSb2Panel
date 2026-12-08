@@ -4712,7 +4712,15 @@ HalloweenAutomation:AddToggle('HalloweenAutofarm', { Text = 'Autofarm' }):OnChan
     updateHalloweenStatus()
     halloweenPlayerCount = value and #Players:GetPlayers() or nil
     Toggles.Autowalk:SetValue(false)
-    if value then Options.KillauraRange:SetValue(140) end
+    if value then
+        Options.KillauraRange:SetValue(140)
+        Options.KillauraDelay:SetValue(0)
+        task.defer(function()
+            if not Toggles.HalloweenAutofarm.Value then return end
+            Options.KillauraDelay:SetValue(0)
+            if Toggles.KillauraSwing then Toggles.KillauraSwing:SetValue(true) end
+        end)
+    end
     if Toggles.Godmode then Toggles.Godmode:SetValue(value) end
     Toggles.Killaura:SetValue(value)
     Toggles.Autofarm:SetValue(value)
@@ -4929,11 +4937,11 @@ HalloweenParty:AddDropdown('HalloweenAutoJoinHost', {
 local HalloweenPartyStatus = HalloweenParty:AddLabel('Stopped')
 local HalloweenMainPlace = 540240728
 local HalloweenPartyLocationIndex = 26
-local TeleportService = game:GetService('TeleportService')
 local halloweenPartyGeneration = 0
 local halloweenPartyActionAt = 0
 local halloweenPartyHostUserIds = {}
 local halloweenRecoveryInProgress = false
+local halloweenForcePartyRecovery = false
 local halloweenRecoveryPending = false
 local halloweenNoLivingMobsSince
 local halloweenRecoveryPath = AUTOEXEC_FOLDER .. '/halloween-recovery'
@@ -5022,18 +5030,11 @@ end
 local recoverBrokenHalloweenDungeon = function(generation)
     if halloweenRecoveryInProgress then return end
     halloweenRecoveryInProgress = true
+    halloweenForcePartyRecovery = true
+    halloweenNoLivingMobsSince = nil
     setHalloweenRecoveryPending(true)
-    HalloweenPartyStatus:SetText('Wave appears stuck - returning to lobby...')
-    Event:FireServer('UniqueFloorTypes', { 'Dungeons', 'Return' })
-    task.delay(12, function()
-        if generation ~= halloweenPartyGeneration
-            or not Toggles.HalloweenAutoParty.Value
-            or game.PlaceId ~= HalloweenDungeonPlace then return end
-        local profile = ReplicatedStorage.Profiles:FindFirstChild(LocalPlayer.Name)
-        if profile and profile:FindFirstChild('TELEPORTING') then return end
-        HalloweenPartyStatus:SetText('Return did not respond - teleporting to lobby...')
-        pcall(TeleportService.Teleport, TeleportService, HalloweenMainPlace, LocalPlayer)
-    end)
+    if Toggles.HalloweenAutofarm.Value then Toggles.HalloweenAutofarm:SetValue(false) end
+    HalloweenPartyStatus:SetText('Wave appears stuck - restarting through a dungeon party...')
 end
 
 local monitorBrokenHalloweenDungeon = function(generation)
@@ -5062,7 +5063,8 @@ local monitorBrokenHalloweenDungeon = function(generation)
 end
 
 local syncHalloweenParty = function(generation)
-    if game.PlaceId == HalloweenDungeonPlace then
+    local dungeonPartyRecovery = game.PlaceId == HalloweenDungeonPlace and halloweenForcePartyRecovery
+    if game.PlaceId == HalloweenDungeonPlace and not dungeonPartyRecovery then
         halloweenRecoveryInProgress = false
         if halloweenRecoveryPending then setHalloweenRecoveryPending(false) end
         if not Toggles.HalloweenAutofarm.Value then
@@ -5072,9 +5074,14 @@ local syncHalloweenParty = function(generation)
         monitorBrokenHalloweenDungeon(generation)
         return
     end
-    halloweenRecoveryInProgress = false
+    if game.PlaceId == HalloweenMainPlace then
+        halloweenForcePartyRecovery = false
+        dungeonPartyRecovery = false
+        halloweenRecoveryInProgress = false
+    end
+    if not dungeonPartyRecovery then halloweenRecoveryInProgress = false end
     halloweenNoLivingMobsSince = nil
-    if game.PlaceId ~= HalloweenMainPlace then
+    if game.PlaceId ~= HalloweenMainPlace and not dungeonPartyRecovery then
         HalloweenPartyStatus:SetText('Waiting for the main lobby...')
         return
     end
@@ -5154,6 +5161,9 @@ end
 halloweenAutoPartyToggle:OnChanged(function(value)
     halloweenPartyGeneration += 1
     if not value then
+        halloweenRecoveryInProgress = false
+        halloweenForcePartyRecovery = false
+        halloweenNoLivingMobsSince = nil
         setHalloweenRecoveryPending(false)
         HalloweenPartyStatus:SetText('Stopped')
         return
